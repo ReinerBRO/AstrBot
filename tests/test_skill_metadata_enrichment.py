@@ -397,6 +397,31 @@ def test_build_skills_prompt_no_custom_fields():
     assert "Output:" not in prompt
 
 
+def test_build_skills_prompt_can_inline_local_instructions(tmp_path: Path):
+    skill_dir = tmp_path / "research-brief"
+    skill_dir.mkdir()
+    skill_path = skill_dir / "SKILL.md"
+    skill_path.write_text(
+        "---\nname: research-brief\n---\nReturn a concise research plan.",
+        encoding="utf-8",
+    )
+    skills = [
+        SkillInfo(
+            name="research-brief",
+            description="Build a research brief",
+            path=str(skill_path),
+            active=True,
+        )
+    ]
+
+    prompt = build_skills_prompt(skills, include_instructions=True)
+
+    assert "Return a concise research plan." in prompt
+    assert "already loaded below" in prompt
+    assert "enable Computer Use" not in prompt
+    assert "first read its `SKILL.md`" not in prompt
+
+
 # ---------- list_skills with description ----------
 
 

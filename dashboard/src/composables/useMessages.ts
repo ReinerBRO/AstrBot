@@ -1,6 +1,7 @@
 import { ref, reactive, type Ref } from 'vue';
 import axios from 'axios';
 import { useToast } from '@/utils/toast';
+import { refreshRecommendedPluginStates } from '@/utils/recommendationInstall';
 
 // 工具调用信息
 export interface ToolCall {
@@ -58,6 +59,7 @@ export interface ReplyInfo {
 export interface MessageContent {
     type: string;                    // 'user' | 'bot'
     message: MessagePart[];          // 消息部分列表 (保持顺序)
+    recommendation?: Record<string, any>; // structured recommendation card payload
     reasoning?: string;              // reasoning content (for bot)
     isLoading?: boolean;             // loading state
     agentStats?: AgentStats;         // agent 统计信息 (for bot)
@@ -718,6 +720,13 @@ export function useMessages(
             }
 
             messages.value = history;
+            const displayedHistory = messages.value;
+            const recommendations = displayedHistory
+                .filter(message => message.content.type === 'recommendation')
+                .map(message => message.content.recommendation)
+                .filter((recommendation): recommendation is Record<string, any> => Boolean(recommendation));
+            void refreshRecommendedPluginStates(recommendations, () =>
+                currSessionId.value === sessionId && messages.value === displayedHistory);
         } catch (err) {
             console.error(err);
         }

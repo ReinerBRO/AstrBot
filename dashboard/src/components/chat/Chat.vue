@@ -58,6 +58,7 @@
                                 @replyMessage="handleReplyMessage"
                                 @replyWithText="handleReplyWithText"
                                 @openRefs="handleOpenRefs"
+                                @recommendationFeedback="handleRecommendationFeedback"
                                 ref="messageList" />
                             <div class="message-list-fade" :class="{ 'fade-dark': isDark }"></div>
                         </div>
@@ -129,6 +130,19 @@
                                 ref="chatInputRef"
                             />
                         </WelcomeView>
+
+                        <div v-if="currSessionId && !selectedProjectId && liveRecommendation" class="live-recommendation">
+                            <v-expansion-panels>
+                                <v-expansion-panel>
+                                    <v-expansion-panel-title>
+                                        发现 {{ liveRecommendation.candidates.length }} 个可能相关的能力 · 点击查看
+                                    </v-expansion-panel-title>
+                                    <v-expansion-panel-text>
+                                        <RecommendationCard :recommendation="liveRecommendation" @feedback="handleRecommendationFeedback" />
+                                    </v-expansion-panel-text>
+                                </v-expansion-panel>
+                            </v-expansion-panels>
+                        </div>
 
                         <!-- 输入区域 -->
                         <ChatInput
@@ -206,12 +220,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useCustomizerStore } from '@/stores/customizer';
 import { useI18n, useModuleI18n } from '@/i18n/composables';
 import { useTheme } from 'vuetify';
 import MessageList from '@/components/chat/MessageList.vue';
+import RecommendationCard from '@/components/chat/RecommendationCard.vue';
+import { installRecommendedPlugin, type InstalledRecommendation } from '@/utils/recommendationInstall';
 import ConversationSidebar from '@/components/chat/ConversationSidebar.vue';
 import ChatInput from '@/components/chat/ChatInput.vue';
 import ProjectDialog from '@/components/chat/ProjectDialog.vue';
@@ -221,12 +237,13 @@ import RefsSidebar from '@/components/chat/message_list_comps/RefsSidebar.vue';
 import LiveMode from '@/components/chat/LiveMode.vue';
 import type { ProjectFormData } from '@/components/chat/ProjectDialog.vue';
 import { useSessions } from '@/composables/useSessions';
-import { useMessages } from '@/composables/useMessages';
+import { useMessages, type Message } from '@/composables/useMessages';
 import { useMediaHandling } from '@/composables/useMediaHandling';
 import { useProjects } from '@/composables/useProjects';
 import type { Project } from '@/components/chat/ProjectList.vue';
 import { useRecording } from '@/composables/useRecording';
 import { useToast } from '@/utils/toast';
+import axios from 'axios';
 
 interface Props {
     chatboxMode?: boolean;
@@ -242,7 +259,7 @@ const router = useRouter();
 const route = useRoute();
 const { t } = useI18n();
 const { tm } = useModuleI18n('features/chat');
-const { warning: toastWarning } = useToast();
+const { warning: toastWarning, success: toastSuccess, info: toastInfo } = useToast();
 const theme = useTheme();
 const customizer = useCustomizerStore();
 
@@ -324,6 +341,8 @@ const chatInputRef = ref<InstanceType<typeof ChatInput> | null>(null);
 
 // 输入状态
 const prompt = ref('');
+const liveRecommendation = ref<any | null>(null);
+watch(currSessionId, () => { liveRecommendation.value = null; });
 
 // 项目状态
 const projectDialog = ref(false);
@@ -640,11 +659,70 @@ function closeLiveMode() {
     liveModeOpen.value = false;
 }
 
+let lastAutoRecommendationAt = 0;
+let lastAutoRecommendationSession = '';
+let recommendationRevision = 0;
+
+function shouldAutoRecommend(text: string) {
+    if (text.trim().length < 6 || text.startsWith('/')) return false;
+    return currSessionId.value !== lastAutoRecommendationSession || Date.now() - lastAutoRecommendationAt >= 120_000;
+}
+
+function recommendationContext() {
+    return messages.value
+        .filter(message => message.content.type === 'user')
+        .slice(-6)
+        .map(message => {
+            const parts = Array.isArray(message.content.message) ? message.content.message : [];
+            const text = parts
+                .filter(part => part.type === 'plain' && part.text)
+                .map(part => part.text)
+                .join(' ')
+                .trim();
+            return text ? `User: ${text}` : '';
+        })
+        .filter(Boolean)
+        .join('\n')
+        .slice(-1600);
+}
+
+async function appendRecommendation(query: string, automatic = false, revision = recommendationRevision, originalMessage?: string) {
+    const sessionId = currSessionId.value;
+    const { data } = await axios.post('/api/recommendation/query', {
+        session_id: sessionId,
+        query,
+        context: recommendationContext(),
+        persist: !automatic,
+        message: originalMessage
+    });
+    if (data.status !== 'ok') throw new Error(data.message || 'Recommendation failed');
+    if (currSessionId.value !== sessionId || revision !== recommendationRevision) return;
+    if (automatic) {
+        data.data.candidates = data.data.candidates.filter((candidate: { query_match?: boolean }) => candidate.query_match);
+        if (!data.data.candidates.length) return;
+        liveRecommendation.value = data.data;
+        return;
+    }
+    const { history_records: historyRecords, ...recommendation } = data.data;
+    const alreadyVisible = messages.value.some(message =>
+        message.content.recommendation?.recommendation_id === recommendation.recommendation_id);
+    if (!alreadyVisible) {
+        messages.value.push({
+            id: historyRecords?.recommendation?.id,
+            content: { type: 'recommendation', message: [], recommendation },
+            created_at: historyRecords?.recommendation?.created_at || new Date().toISOString()
+        });
+    }
+    return historyRecords;
+}
+
 async function handleSendMessage() {
     // 只有引用不能发送，必须有输入内容
     if (!prompt.value.trim() && stagedFiles.value.length === 0 && !stagedAudioUrl.value) {
         return;
     }
+    const revision = ++recommendationRevision;
+    liveRecommendation.value = null;
 
     const isCreatingNewSession = !currSessionId.value;
     const currentProjectId = selectedProjectId.value; // 保存当前项目ID
@@ -659,6 +737,7 @@ async function handleSendMessage() {
         }
     }
 
+    const originatingSessionId = currSessionId.value;
     const promptToSend = prompt.value.trim();
     const audioNameToSend = stagedAudioUrl.value;
     const filesToSend = stagedFiles.value.map(f => ({
@@ -674,6 +753,24 @@ async function handleSendMessage() {
     clearStaged();
     clearReply();
 
+    if (/^\/(?:recommend|推荐)(?:\s|$)/i.test(promptToSend)) {
+        const recommendationQuery = promptToSend.replace(/^\/(?:recommend|推荐)\s*/i, '') || 'Recommend the next best capability for this conversation.';
+        const requestMessage = reactive<Message>({
+            content: { type: 'user', message: [{ type: 'plain', text: promptToSend }] },
+            created_at: new Date().toISOString()
+        });
+        messages.value.push(requestMessage);
+        try {
+            const historyRecords = await appendRecommendation(recommendationQuery, false, revision, promptToSend);
+            if (historyRecords?.user) Object.assign(requestMessage, historyRecords.user);
+        } catch (error) {
+            toastWarning('Recommendation could not be generated.');
+            console.error('Recommendation query failed:', error);
+        }
+        nextTick(() => messageList.value?.scrollToBottom());
+        return;
+    }
+
     // 获取选择的提供商和模型
     const selection = chatInputRef.value?.getCurrentSelection();
     const selectedProviderId = selection?.providerId || '';
@@ -684,7 +781,7 @@ async function handleSendMessage() {
         messageList.value?.scrollToBottom();
     });
 
-    await sendMsg(
+    const sendPromise = sendMsg(
         promptToSend,
         filesToSend,
         audioNameToSend,
@@ -692,6 +789,15 @@ async function handleSendMessage() {
         selectedModelName,
         replyToSend
     );
+
+    if (currSessionId.value === originatingSessionId && revision === recommendationRevision && shouldAutoRecommend(promptToSend)) {
+        lastAutoRecommendationAt = Date.now();
+        lastAutoRecommendationSession = currSessionId.value;
+        void appendRecommendation(promptToSend, true, revision).catch(error => {
+            console.debug('Automatic recommendation skipped:', error);
+        });
+    }
+    await sendPromise;
 
     // 发送流程结束后再兜底一次，处理异步渲染场景
     nextTick(() => {
@@ -705,6 +811,84 @@ async function handleSendMessage() {
         await getSessions();
         // 重新获取会话消息以更新项目信息（用于面包屑显示）
         await getSessionMsg(currSessionId.value);
+    }
+}
+
+function updateInstalledRecommendation(candidateId: string, installed: InstalledRecommendation) {
+    const recommendations = [
+        liveRecommendation.value,
+        ...messages.value.filter(message => message.content.type === 'recommendation')
+            .map(message => message.content.recommendation)
+    ];
+    for (const recommendation of recommendations) {
+        if (!recommendation?.candidates) continue;
+        const matches = recommendation.candidates.filter((candidate: { id: string }) =>
+            candidate.id === candidateId || candidate.id === installed.id);
+        const wasMarketplace = matches.some((candidate: { source: string }) => candidate.source === 'marketplace');
+        matches.forEach((candidate: object) => Object.assign(candidate, installed));
+        if (wasMarketplace && recommendation.candidate_pool) {
+            recommendation.candidate_pool.installed += 1;
+            recommendation.candidate_pool.marketplace = Math.max(0, recommendation.candidate_pool.marketplace - 1);
+        }
+    }
+}
+
+async function handleRecommendationFeedback(payload: {
+    recommendationId: string;
+    candidateId: string;
+    action: 'used' | 'install' | 'dismissed';
+    candidate: { name: string; repo?: string };
+    selectedCommand?: string;
+    complete: (success: boolean, message?: string) => void;
+}) {
+    const originatingSessionId = currSessionId.value;
+    if (payload.action === 'used') {
+        prompt.value = payload.selectedCommand
+            ? `${payload.selectedCommand} `
+            : `请使用「${payload.candidate.name}」处理我刚才的需求：`;
+        focusChatInput();
+    } else if (payload.action === 'install') {
+        try {
+            const installed = await installRecommendedPlugin(payload.candidate);
+            updateInstalledRecommendation(payload.candidateId, installed);
+            Object.assign(payload.candidate, installed);
+            payload.complete(true);
+            toastSuccess(installed.available
+                ? installed.commands.length ? '插件已安装，可选择真实指令使用。' : '插件已安装，未注册聊天指令，可在插件管理中查看用法。'
+                : '插件已安装，当前处于停用状态，可在插件管理中启用。');
+        } catch (error) {
+            const message = axios.isAxiosError(error)
+                ? error.response?.data?.message || error.message
+                : error instanceof Error ? error.message : '安装失败，请重试。';
+            payload.complete(false, message);
+            toastWarning(message);
+            return;
+        }
+    }
+    try {
+        const { data } = await axios.post('/api/recommendation/feedback', {
+            session_id: originatingSessionId,
+            recommendation_id: payload.recommendationId,
+            candidate_id: payload.candidateId,
+            action: payload.action
+        });
+        if (data.status !== 'ok') throw new Error(data.message || 'Recommendation feedback failed');
+        payload.complete(true);
+        if (payload.action === 'used') {
+            toastSuccess(payload.selectedCommand
+                ? `已填入真实指令 ${payload.selectedCommand}，发送即可执行。`
+                : `已填入使用 ${payload.candidate.name} 的请求，可编辑后发送。`);
+        } else if (payload.action === 'install') {
+            return;
+        } else {
+            toastInfo(`已降低 ${payload.candidate.name} 的后续推荐权重。`);
+        }
+    } catch (error) {
+        payload.complete(payload.action === 'install');
+        toastWarning(payload.action === 'dismissed'
+            ? '未能保存不感兴趣的反馈。'
+            : payload.action === 'install' ? '插件已安装，但推荐反馈未保存。' : '指令已填入，但推荐反馈未保存。');
+        console.error('Recommendation feedback failed:', error);
     }
 }
 
@@ -828,6 +1012,14 @@ onBeforeUnmount(() => {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.live-recommendation {
+    width: min(760px, calc(100% - 32px));
+    max-height: 40%;
+    overflow-y: auto;
+    margin: 0 auto 8px;
+    flex-shrink: 0;
 }
 
 .message-list-wrapper {

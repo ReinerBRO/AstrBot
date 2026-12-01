@@ -27,6 +27,7 @@ from .routes.api_key import ALL_OPEN_API_SCOPES
 from .routes.backup import BackupRoute
 from .routes.live_chat import LiveChatRoute
 from .routes.platform import PlatformRoute
+from .routes.recommendation import RecommendationRoute
 from .routes.route import Response, RouteContext
 from .routes.session_management import SessionManagementRoute
 from .routes.subagent import SubAgentRoute
@@ -124,6 +125,11 @@ class PersbotDashboard:
         self.tools_root = ToolsRoute(self.context, core_lifecycle)
         self.subagent_route = SubAgentRoute(self.context, core_lifecycle)
         self.skills_route = SkillsRoute(self.context, core_lifecycle)
+        self.recommendation_route = RecommendationRoute(
+            self.context,
+            core_lifecycle,
+            self.pr,
+        )
         self.conversation_route = ConversationRoute(self.context, db, core_lifecycle)
         self.file_route = FileRoute(self.context)
         self.session_management_route = SessionManagementRoute(
@@ -139,6 +145,7 @@ class PersbotDashboard:
         self.backup_route = BackupRoute(self.context, db, core_lifecycle)
         self.live_chat_route = LiveChatRoute(self.context, db, core_lifecycle)
         self.watcher_route = WatcherRoute(self.context)
+        self.app.extensions["persbot_dashboard"] = self
 
         self.app.add_url_rule(
             "/api/plug/<path:subpath>",

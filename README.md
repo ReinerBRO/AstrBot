@@ -112,6 +112,30 @@ npx --yes pnpm@10.32.1 build:v5
 - 版本差异由前端启动入口控制
 - 登录与注册流程已移除，打开 WebUI 直接进入系统
 
+## 8. 对话中的 Skill 与插件推荐
+
+在聊天中输入 `/推荐 你的需求` 或 `/recommend your task`，可以从已安装插件、插件市场和已启用的 Skills 中寻找适合当前任务的能力。例如：
+
+```text
+/推荐 帮我检索和整理最近的大模型论文
+/推荐 持续跟踪项目风险，出现异常时提醒我
+```
+
+普通对话也会并行生成相关建议，显示在输入框上方，每个会话有两分钟的推荐间隔。卡片可以展开查看推荐依据，也可以选择“不感兴趣”，让后续排序参考这次反馈。手动请求生成的推荐卡片会保存在聊天记录中，重新打开会话时会更新市场插件的安装状态。
+
+已启用插件会显示运行时真实注册的指令，点击后填入聊天输入框；未安装的插件标注“未安装”，可直接点击“安装插件”。安装成功后，原卡片更新为已安装状态并展示可用指令。已安装但停用的插件会引导用户到插件管理中启用。Skill 卡片通过“查看技能”打开技能管理页面，查看对应说明。
+
+推荐服务使用当前需求、近期对话、能力描述和反馈进行轻量排序，复用插件市场缓存，不额外调用语言模型。相关实现位于 `persbot/core/recommendation/` 与 `persbot/dashboard/routes/recommendation.py`。
+
+回归检查：
+
+```bash
+uv run pytest tests/unit/test_recommendation_service.py tests/unit/test_recommendation_route.py tests/unit/test_plugin_compat.py tests/test_skill_metadata_enrichment.py
+cd dashboard
+pnpm test:recommendation
+pnpm build:v5
+```
+
 <a href="https://discord.gg/hAVk6tgV36"><img alt="Discord_community" src="https://img.shields.io/badge/Discord-Persbot-purple?style=for-the-badge&color=76bad9"></a>
 
 ## ❤️ Special Thanks

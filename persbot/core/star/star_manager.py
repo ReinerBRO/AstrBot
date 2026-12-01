@@ -45,6 +45,7 @@ from .command_management import sync_command_configs
 from .context import Context
 from .error_messages import format_plugin_error
 from .filter.permission import PermissionType, PermissionTypeFilter
+from .plugin_compat import install_astrbot_compat
 from .star import star_map, star_registry
 from .star_handler import EventType, star_handlers_registry
 from .updator import PluginUpdator
@@ -743,6 +744,8 @@ class PluginManager:
                 - error_message (str|None): 错误信息，成功时为 None
 
         """
+        install_astrbot_compat()
+
         inactivated_plugins = await sp.global_get("inactivated_plugins", [])
         inactivated_llm_tools = await sp.global_get("inactivated_llm_tools", [])
         alter_cmd = await sp.global_get("alter_cmd", {})

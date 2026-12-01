@@ -143,12 +143,36 @@ def _build_skill_read_command_example(path: str) -> str:
     return f"{command} {path_arg}"
 
 
-def build_skills_prompt(skills: list[SkillInfo]) -> str:
+def _inline_skill_instructions(skills: list[SkillInfo]) -> str:
+    sections: list[str] = []
+    for skill in skills:
+        path = Path(skill.path)
+        if (
+            not skill.local_exists
+            or path.name != "SKILL.md"
+            or path.parent.name != skill.name
+        ):
+            continue
+        try:
+            content = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if content:
+            sections.append(
+                f'<skill_instructions name="{_sanitize_skill_display_name(skill.name)}">\n'
+                f"{content}\n"
+                "</skill_instructions>"
+            )
+    return "\n\n".join(sections)
+
+
+def build_skills_prompt(
+    skills: list[SkillInfo], *, include_instructions: bool = False
+) -> str:
     """Build the skills section of the system prompt.
 
-    Generates a markdown-formatted skill inventory for the LLM.  Only
-    ``name`` and ``description`` are shown upfront; the LLM must read
-    the full ``SKILL.md`` before execution (progressive disclosure).
+    Generates a markdown-formatted skill inventory for the LLM. Full
+    instructions can be included when no filesystem runtime is available.
     """
     skills_lines: list[str] = []
     example_path = ""
@@ -185,6 +209,38 @@ def build_skills_prompt(skills: list[SkillInfo]) -> str:
         example_path = example_path or "<skills_root>/<skill_name>/SKILL.md"
     example_command = _build_skill_read_command_example(example_path)
 
+    if include_instructions:
+        loaded_instructions = _inline_skill_instructions(skills)
+        discovery_rule = (
+            "1. **Discovery** — The list above is the complete skill inventory "
+            "for this session. Local skill instructions are loaded below.\n"
+        )
+        grounding_rule = (
+            "3. **Grounding** — The complete instructions available to this "
+            "session are already loaded below. Follow them directly. Do not "
+            "claim that Computer Use or filesystem access is required just to "
+            "read a skill.\n"
+        )
+        instructions_block = (
+            f"\n### Loaded skill instructions\n\n{loaded_instructions}\n"
+            if loaded_instructions
+            else ""
+        )
+    else:
+        discovery_rule = (
+            "1. **Discovery** — The list above is the complete skill inventory "
+            "for this session. Full instructions are in the referenced "
+            "`SKILL.md` file.\n"
+        )
+        grounding_rule = (
+            "3. **Mandatory grounding** — Before executing any skill you MUST "
+            "first read its `SKILL.md` by running a shell command compatible "
+            "with the current runtime shell and using the **absolute path** "
+            f"shown above (e.g. `{example_command}`). "
+            "Never rely on memory or assumptions about a skill's content.\n"
+        )
+        instructions_block = ""
+
     return (
         "## Skills\n\n"
         "You have specialized skills — reusable instruction bundles stored "
@@ -193,18 +249,12 @@ def build_skills_prompt(skills: list[SkillInfo]) -> str:
         "### Available skills\n\n"
         f"{skills_block}\n\n"
         "### Skill rules\n\n"
-        "1. **Discovery** — The list above is the complete skill inventory "
-        "for this session. Full instructions are in the referenced "
-        "`SKILL.md` file.\n"
+        f"{discovery_rule}"
         "2. **When to trigger** — Use a skill if the user names it "
         "explicitly, or if the task clearly matches the skill's description. "
         "*Never silently skip a matching skill* — either use it or briefly "
         "explain why you chose not to.\n"
-        "3. **Mandatory grounding** — Before executing any skill you MUST "
-        "first read its `SKILL.md` by running a shell command compatible "
-        "with the current runtime shell and using the **absolute path** "
-        f"shown above (e.g. `{example_command}`). "
-        "Never rely on memory or assumptions about a skill's content.\n"
+        f"{grounding_rule}"
         "4. **Progressive disclosure** — Load only what is directly "
         "referenced from `SKILL.md`:\n"
         "   - If `scripts/` exist, prefer running or patching them over "
@@ -219,6 +269,7 @@ def build_skills_prompt(skills: list[SkillInfo]) -> str:
         "files that are directly linked from `SKILL.md`.\n"
         "7. **Failure handling** — If a skill cannot be applied, state the "
         "issue clearly and continue with the best alternative.\n"
+        f"{instructions_block}"
     )
 
 

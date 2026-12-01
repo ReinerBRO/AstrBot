@@ -346,13 +346,7 @@ async def _ensure_persona_and_skills(
                 allowed = set(persona["skills"])
                 skills = [skill for skill in skills if skill.name in allowed]
         if skills:
-            req.system_prompt += f"\n{build_skills_prompt(skills)}\n"
-            if runtime == "none":
-                req.system_prompt += (
-                    "User has not enabled the Computer Use feature. "
-                    "You cannot use shell or Python to perform skills. "
-                    "If you need to use these capabilities, ask the user to enable Computer Use in the Persbot WebUI -> Config."
-                )
+            req.system_prompt += f"\n{build_skills_prompt(skills, include_instructions=runtime == 'none')}\n"
     tmgr = plugin_context.get_llm_tool_manager()
 
     # inject toolset in the persona
