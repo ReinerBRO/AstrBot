@@ -13,6 +13,9 @@ uv.lock
 # Logs and temporary files
 botpy.log
 logs/
+errors.log
+.codex-tmp/
+artifacts/
 temp
 cookies.json
 

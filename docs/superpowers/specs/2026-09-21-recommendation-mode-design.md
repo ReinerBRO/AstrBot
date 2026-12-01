@@ -1,5 +1,10 @@
 # Recommendation Mode Design
 
+This document records the original design scope. The current implementation
+recommends plugins and Skills using conversation context and explicit feedback;
+MCP and Cron recommendation, external memory integration, and outcome-based
+learning remain design directions. See the README for current usage and tests.
+
 ## Goal
 
 Make Persbot's capability choice visible and testable in the live chat. The
