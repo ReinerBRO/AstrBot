@@ -220,6 +220,17 @@ class PluginRoute(Route):
 
         return Response().error("获取插件列表失败，且没有可用的缓存数据").__dict__
 
+    async def get_marketplace_data(self) -> list[dict] | dict[str, dict]:
+        """Return cached or refreshed marketplace records for internal consumers."""
+        source = self._build_registry_source(None)
+        cached_data = self._load_plugin_cache(source.cache_file)
+        if cached_data:
+            return cached_data if isinstance(cached_data, (list, dict)) else []
+
+        response = await self.get_online_plugins()
+        data = response.get("data", []) if isinstance(response, dict) else []
+        return data if isinstance(data, (list, dict)) else []
+
     def _build_registry_source(self, custom_url: str | None) -> RegistrySource:
         """构建注册表源信息"""
         data_dir = get_persbot_data_path()

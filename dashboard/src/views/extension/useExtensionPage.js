@@ -146,6 +146,7 @@ export const useExtensionPage = () => {
     config: {},
   });
   const pluginMarketData = ref([]);
+  const marketPreferences = ref({});
   const loadingDialog = reactive({
     show: false,
     title: "",
@@ -481,32 +482,66 @@ export const useExtensionPage = () => {
         return sortOrder.value === "desc" ? dateB - dateA : dateA - dateB;
       });
     } else {
-      // default: 推荐插件排在前面
-      const pinned = plugins.filter((plugin) => plugin?.pinned);
-      const notPinned = plugins.filter((plugin) => !plugin?.pinned);
-      return [...pinned, ...notPinned];
+      // default: learned preference first, explicit dismissals last.
+      return plugins.sort((left, right) => {
+        const preferenceDiff =
+          (right.recommendation_score ?? 0) - (left.recommendation_score ?? 0);
+        if (preferenceDiff !== 0) return preferenceDiff;
+        return Number(Boolean(right.pinned)) - Number(Boolean(left.pinned));
+      });
     }
   
     return plugins;
   });
   
   const RANDOM_PLUGINS_COUNT = 3;
+
+  const personalizedMarketPlugins = computed(() =>
+    [...pluginMarketData.value]
+      .filter((plugin) => (plugin.recommendation_score ?? 0) > 0)
+      .sort((left, right) => right.recommendation_score - left.recommendation_score),
+  );
+
+  const hasPersonalizedMarketRecommendations = computed(
+    () => personalizedMarketPlugins.value.length > 0,
+  );
   
   const randomPlugins = computed(() => {
     const allPlugins = pluginMarketData.value;
     if (allPlugins.length === 0) return [];
+
+    const personalized = personalizedMarketPlugins.value.slice(0, RANDOM_PLUGINS_COUNT);
+    if (personalized.length === RANDOM_PLUGINS_COUNT) return personalized;
   
     const pluginsByName = new Map(allPlugins.map((plugin) => [plugin.name, plugin]));
     const selected = randomPluginNames.value
       .map((name) => pluginsByName.get(name))
       .filter(Boolean);
   
-    if (selected.length > 0) {
-      return selected;
-    }
-  
-    return allPlugins.slice(0, Math.min(RANDOM_PLUGINS_COUNT, allPlugins.length));
+    const fallback = (selected.length > 0 ? selected : allPlugins).filter(
+      (plugin) => !personalized.some((item) => item.repo === plugin.repo),
+    );
+    return [...personalized, ...fallback].slice(0, RANDOM_PLUGINS_COUNT);
   });
+
+  const applyMarketPreferences = (plugins) =>
+    plugins.map((plugin) => {
+      const candidateId = `market:${plugin.repo || plugin.name}`;
+      return {
+        ...plugin,
+        recommendation_score: marketPreferences.value[candidateId] ?? 0,
+      };
+    });
+
+  const loadMarketPreferences = async () => {
+    try {
+      const response = await axios.get("/api/recommendation/preferences");
+      marketPreferences.value = response.data?.data || {};
+    } catch (error) {
+      marketPreferences.value = {};
+      console.debug("Failed to load recommendation preferences:", error);
+    }
+  };
   
   const shufflePlugins = (plugins) => {
     const shuffled = [...plugins];
@@ -1423,7 +1458,8 @@ export const useExtensionPage = () => {
         true,
         selectedSource.value,
       );
-      pluginMarketData.value = data;
+      await loadMarketPreferences();
+      pluginMarketData.value = applyMarketPreferences(data);
       trimExtensionName();
       checkAlreadyInstalled();
       checkUpdate();
@@ -1467,7 +1503,8 @@ export const useExtensionPage = () => {
         false,
         selectedSource.value,
       );
-      pluginMarketData.value = data;
+      await loadMarketPreferences();
+      pluginMarketData.value = applyMarketPreferences(data);
       trimExtensionName();
       checkAlreadyInstalled();
       checkUpdate();
@@ -1569,6 +1606,7 @@ export const useExtensionPage = () => {
     configDialog,
     extension_config,
     pluginMarketData,
+    hasPersonalizedMarketRecommendations,
     loadingDialog,
     showPluginInfoDialog,
     selectedPlugin,

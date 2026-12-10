@@ -73,6 +73,12 @@
                     </div>
                 </div>
 
+                <RecommendationCard
+                    v-else-if="msg.content.type === 'recommendation'"
+                    :recommendation="msg.content.recommendation"
+                    @feedback="$emit('recommendationFeedback', $event)"
+                />
+
                 <!-- Bot Messages -->
                 <div v-else class="bot-message">
                     <v-avatar class="bot-avatar" size="36">
@@ -190,6 +196,7 @@ import ReasoningBlock from './message_list_comps/ReasoningBlock.vue';
 import MessagePartsRenderer from './message_list_comps/MessagePartsRenderer.vue';
 import RefNode from './message_list_comps/RefNode.vue';
 import ActionRef from './message_list_comps/ActionRef.vue';
+import RecommendationCard from './RecommendationCard.vue';
 
 enableKatex();
 enableMermaid();
@@ -206,7 +213,8 @@ export default {
         ReasoningBlock,
         MessagePartsRenderer,
         RefNode,
-        ActionRef
+        ActionRef,
+        RecommendationCard
     },
     props: {
         messages: {
@@ -226,7 +234,7 @@ export default {
             default: false
         }
     },
-    emits: ['openImagePreview', 'replyMessage', 'replyWithText', 'openRefs'],
+    emits: ['openImagePreview', 'replyMessage', 'replyWithText', 'openRefs', 'recommendationFeedback'],
     setup() {
         const { t } = useI18n();
         const { tm } = useModuleI18n('features/chat');

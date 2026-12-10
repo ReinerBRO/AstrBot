@@ -38,6 +38,7 @@ const {
   configDialog,
   extension_config,
   pluginMarketData,
+  hasPersonalizedMarketRecommendations,
   loadingDialog,
   showPluginInfoDialog,
   selectedPlugin,
@@ -277,7 +278,7 @@ const marketSortItems = computed(() => [
                     style="justify-content: space-between; flex-wrap: wrap; gap: 8px"
                   >
                     <h2>
-                      {{ tm("market.randomPlugins") }}
+                      {{ hasPersonalizedMarketRecommendations ? "为你推荐" : tm("market.randomPlugins") }}
                     </h2>
                     <v-btn
                       color="primary"

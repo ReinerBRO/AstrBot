@@ -44,7 +44,16 @@ const handleInstall = (plugin) => {
     style="height: 13rem; position: relative"
   >
     <v-chip
-      v-if="plugin?.pinned"
+      v-if="(plugin?.recommendation_score ?? 0) > 0"
+      color="primary"
+      size="x-small"
+      label
+      style="position: absolute; right: 8px; top: 8px; z-index: 10; height: 20px; font-weight: bold"
+    >
+      为你推荐
+    </v-chip>
+    <v-chip
+      v-else-if="plugin?.pinned"
       color="warning"
       size="x-small"
       label

@@ -52,3 +52,6 @@ from persbot.core.platform import (
 from persbot.core.platform.register import register_platform_adapter
 
 from .message_components import *
+
+# Backward-compatible name used by AstrBot plugins.
+AstrBotConfig = PersbotConfig

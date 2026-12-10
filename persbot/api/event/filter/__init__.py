@@ -37,6 +37,9 @@ from persbot.core.star.register import (
 )
 from persbot.core.star.register import register_regex as regex
 
+# Historical lifecycle name retained for AstrBot ecosystem plugins.
+on_astrbot_loaded = on_persbot_loaded
+
 __all__ = [
     "CustomFilter",
     "EventMessageType",
@@ -52,6 +55,7 @@ __all__ = [
     "event_message_type",
     "llm_tool",
     "on_persbot_loaded",
+    "on_astrbot_loaded",
     "on_decorating_result",
     "on_llm_request",
     "on_llm_response",
