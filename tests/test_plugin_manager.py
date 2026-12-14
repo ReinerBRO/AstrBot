@@ -685,3 +685,77 @@ async def test_ensure_plugin_requirements_does_not_mask_install_error_when_clean
         )
 
     assert any("删除临时插件依赖文件失败" in log for log in warning_logs)
+
+
+def _write_named_plugin(plugin_path: Path, name: str, repo_url: str):
+    _write_local_test_plugin(plugin_path, repo_url)
+    meta = yaml.safe_load((plugin_path / "metadata.yaml").read_text(encoding="utf-8"))
+    meta["name"] = name
+    (plugin_path / "metadata.yaml").write_text(yaml.dump(meta), encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_install_plugin_case_only_rename_is_not_a_conflict(
+    plugin_manager_pm: PluginManager, monkeypatch
+):
+    repo = "https://github.com/MaybePass/astrbot_plugin_AIpaper"
+    store = Path(plugin_manager_pm.plugin_store_path)
+    events = []
+
+    async def mock_install(repo_url: str, proxy=""):
+        path = store / "astrbot_plugin_aipaper"
+        _write_named_plugin(path, "astrbot_plugin_AIpaper", repo_url)
+        return str(path)
+
+    monkeypatch.setattr(plugin_manager_pm.updator, "install", mock_install)
+    monkeypatch.setattr(plugin_manager_pm, "load", _build_load_mock(events))
+    _mock_missing_requirements(monkeypatch, set())
+
+    await plugin_manager_pm.install_plugin(repo)
+
+    assert events == [("load", "astrbot_plugin_AIpaper")]
+    assert [p.name for p in store.iterdir()] == ["astrbot_plugin_AIpaper"]
+
+
+@pytest.mark.asyncio
+async def test_install_plugin_retry_replaces_dir_left_by_failed_install(
+    plugin_manager_pm: PluginManager, monkeypatch
+):
+    store = Path(plugin_manager_pm.plugin_store_path)
+    leftover = store / "persbot_plugin_helloworld"
+    _write_local_test_plugin(leftover, TEST_PLUGIN_REPO)
+    (leftover / "stale.txt").write_text("old", encoding="utf-8")
+    plugin_manager_pm.failed_plugin_dict["persbot_plugin_helloworld"] = {"error": "boom"}
+    events = []
+
+    async def mock_install(repo_url: str, proxy=""):
+        assert not leftover.exists()
+        _write_local_test_plugin(leftover, repo_url)
+        return str(leftover)
+
+    monkeypatch.setattr(plugin_manager_pm.updator, "install", mock_install)
+    monkeypatch.setattr(plugin_manager_pm, "load", _build_load_mock(events))
+    _mock_missing_requirements(monkeypatch, set())
+
+    await plugin_manager_pm.install_plugin(TEST_PLUGIN_REPO)
+
+    assert events == [("load", TEST_PLUGIN_DIR)]
+    assert "persbot_plugin_helloworld" not in plugin_manager_pm.failed_plugin_dict
+    assert not (leftover / "stale.txt").exists()
+
+
+@pytest.mark.asyncio
+async def test_install_plugin_still_refuses_existing_healthy_dir(
+    plugin_manager_pm: PluginManager, monkeypatch
+):
+    _write_local_test_plugin(
+        Path(plugin_manager_pm.plugin_store_path) / "persbot_plugin_helloworld",
+        TEST_PLUGIN_REPO,
+    )
+
+    async def mock_install(repo_url: str, proxy=""):
+        raise AssertionError("should not download")
+
+    monkeypatch.setattr(plugin_manager_pm.updator, "install", mock_install)
+    with pytest.raises(Exception, match="已存在"):
+        await plugin_manager_pm.install_plugin(TEST_PLUGIN_REPO)

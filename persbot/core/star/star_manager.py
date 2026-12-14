@@ -152,6 +152,23 @@ async def _install_requirements_with_precheck(
         await pip_installer.install(requirements_path=filtered_requirements_path)
 
 
+
+def _is_other_path(target: str, current: str) -> bool:
+    """Whether ``target`` exists and is not ``current`` itself.
+
+    On case-insensitive filesystems (macOS default) renaming
+    ``astrbot_plugin_aipaper`` to ``astrbot_plugin_AIpaper`` makes the
+    target "exist" even though it is the same directory.
+    """
+    return os.path.exists(target) and not _same_dir(target, current)
+
+
+def _same_dir(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
 class PluginManager:
     def __init__(self, context: Context, config: PersbotConfig) -> None:
         from .star_tools import StarTools
@@ -1246,9 +1263,26 @@ class PluginManager:
                 repo_name = self.updator.format_name(repo_name)
                 plugin_path = os.path.join(self.plugin_store_path, repo_name)
                 if os.path.exists(plugin_path):
-                    raise Exception(
-                        f"安装失败：目录 {os.path.basename(plugin_path)} 已存在。"
+                    leftover = next(
+                        (
+                            name
+                            for name in self.failed_plugin_dict
+                            if _same_dir(
+                                os.path.join(self.plugin_store_path, name),
+                                plugin_path,
+                            )
+                        ),
+                        None,
                     )
+                    if leftover is None:
+                        raise Exception(
+                            f"安装失败：目录 {os.path.basename(plugin_path)} 已存在。"
+                        )
+                    # A previous install of this plugin failed and left its
+                    # directory behind; clear it so the retry can proceed.
+                    remove_dir(plugin_path)
+                    self.failed_plugin_dict.pop(leftover, None)
+                    self._rebuild_failed_plugin_info()
                 plugin_path = await self.updator.install(repo_url, proxy)
 
                 # reload the plugin
@@ -1258,8 +1292,8 @@ class PluginManager:
                     self.plugin_store_path,
                     metadata_dir_name,
                 )
-                if target_plugin_path != plugin_path and os.path.exists(
-                    target_plugin_path
+                if target_plugin_path != plugin_path and _is_other_path(
+                    target_plugin_path, plugin_path
                 ):
                     raise Exception(f"安装失败：目录 {metadata_dir_name} 已存在。")
                 if target_plugin_path != plugin_path:
@@ -1647,7 +1681,9 @@ class PluginManager:
                 self.plugin_store_path,
                 metadata_dir_name,
             )
-            if target_plugin_path != desti_dir and os.path.exists(target_plugin_path):
+            if target_plugin_path != desti_dir and _is_other_path(
+                target_plugin_path, desti_dir
+            ):
                 raise Exception(f"安装失败：目录 {metadata_dir_name} 已存在。")
             if target_plugin_path != desti_dir:
                 os.rename(desti_dir, target_plugin_path)
