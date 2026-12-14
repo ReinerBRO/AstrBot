@@ -297,6 +297,7 @@ function openChangelogDialog() {
         <v-btn class="sidebar-footer-btn" size="small" variant="tonal" color="primary" to="/settings" prepend-icon="mdi-cog">
           {{ t('core.navigation.settings') }}
         </v-btn>
+        <v-btn class="sidebar-footer-btn" size="small" variant="text" color="primary" to="/privacy-security" prepend-icon="mdi-shield-lock-outline">Privacy & Security</v-btn>
         <v-btn class="sidebar-footer-btn" size="small" variant="text" prepend-icon="mdi-note-text-outline"
           @click="openChangelogDialog">
           {{ t('core.navigation.changelog') }}

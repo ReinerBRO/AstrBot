@@ -163,6 +163,11 @@ const MainRoutes = {
       component: () => import('@/views/Settings.vue')
     },
     {
+      name: 'PrivacySecurity',
+      path: '/privacy-security',
+      component: () => import('@/views/PrivacySecurityPage.vue')
+    },
+    {
       name: 'About',
       path: '/about',
       component: () => import('@/views/AboutPage.vue')
