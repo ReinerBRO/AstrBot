@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue';
 import axios from 'axios';
+import { preparePrivacyUpload } from '@/security/privacyGuard';
 
 export interface StagedFileInfo {
     attachment_id: string;
@@ -8,6 +9,7 @@ export interface StagedFileInfo {
     url: string;  // blob URL for preview
     type: string;  // image, record, file, video
 }
+
 
 export function useMediaHandling() {
     const stagedAudioUrl = ref<string>('');
@@ -35,8 +37,10 @@ export function useMediaHandling() {
     }
 
     async function processAndUploadImage(file: File) {
+        const safeFile = await preparePrivacyUpload(file);
+        if (!safeFile) return;
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', safeFile);
 
         try {
             const response = await axios.post('/api/chat/post_file', formData, {
@@ -49,8 +53,8 @@ export function useMediaHandling() {
             stagedFiles.value.push({
                 attachment_id,
                 filename,
-                original_name: file.name,
-                url: URL.createObjectURL(file),
+                original_name: safeFile.name,
+                url: URL.createObjectURL(safeFile),
                 type
             });
         } catch (err) {
@@ -59,8 +63,10 @@ export function useMediaHandling() {
     }
 
     async function processAndUploadFile(file: File) {
+        const safeFile = await preparePrivacyUpload(file);
+        if (!safeFile) return;
         const formData = new FormData();
-        formData.append('file', file);
+        formData.append('file', safeFile);
 
         try {
             const response = await axios.post('/api/chat/post_file', formData, {
@@ -73,8 +79,8 @@ export function useMediaHandling() {
             stagedFiles.value.push({
                 attachment_id,
                 filename,
-                original_name: file.name,
-                url: URL.createObjectURL(file),
+                original_name: safeFile.name,
+                url: URL.createObjectURL(safeFile),
                 type
             });
         } catch (err) {
